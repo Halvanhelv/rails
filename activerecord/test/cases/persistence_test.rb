@@ -660,6 +660,23 @@ class PersistenceTest < ActiveRecord::TestCase
     assert_equal original_count - deleting.size, Topic.count
   end
 
+  def test_reload_clears_destroyed_after_rolled_back_delete
+    topic = Topic.create!(title: "a")
+
+    Topic.transaction do
+      topic.delete
+      raise ActiveRecord::Rollback
+    end
+
+    assert_predicate topic, :destroyed?
+    topic.reload
+
+    assert_not_predicate topic, :destroyed?
+    assert_predicate topic, :persisted?
+    assert topic.update(title: "b")
+    assert_equal "b", Topic.find(topic.id).title
+  end
+
   def test_decrement_attribute
     assert_equal 50, accounts(:signals37).credit_limit
 

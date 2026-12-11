@@ -1274,4 +1274,80 @@ class OptimisticLockingRollbackTest < ActiveRecord::TestCase
     assert_equal 1, p.lock_version
     assert_equal "after-tx", Person.find(@person.id).first_name
   end
+
+  def test_lock_version_restored_after_rolled_back_increment_bang
+    p = Person.find(@person.id)
+    assert_equal 0, p.lock_version
+
+    Person.transaction do
+      p.increment!(:followers_count)
+      assert_equal 1, p.lock_version
+      raise ActiveRecord::Rollback
+    end
+
+    assert_equal 0, Person.find(@person.id).lock_version
+    assert_equal 0, p.lock_version
+    assert_not p.will_save_change_to_attribute?(:lock_version)
+    assert_nothing_raised do
+      p.update!(first_name: "after-increment-rollback")
+    end
+    assert_equal 1, p.lock_version
+    assert_equal "after-increment-rollback", Person.find(@person.id).first_name
+  end
+
+  def test_lock_version_restored_after_savepoint_rolled_back_increment_bang
+    p = Person.find(@person.id)
+    assert_equal 0, p.lock_version
+
+    Person.transaction do
+      p.update!(first_name: "outer")
+      assert_equal 1, p.lock_version
+
+      Person.transaction(requires_new: true) do
+        p.increment!(:followers_count)
+        assert_equal 2, p.lock_version
+        raise ActiveRecord::Rollback
+      end
+
+      assert_equal 1, Person.find(@person.id).lock_version
+      assert_equal 1, p.lock_version
+      assert_not p.will_save_change_to_attribute?(:lock_version)
+      assert_nothing_raised do
+        p.update!(first_name: "after-savepoint-increment-rollback")
+      end
+      assert_equal 2, p.lock_version
+    end
+
+    assert_equal 2, Person.find(@person.id).lock_version
+    assert_equal "after-savepoint-increment-rollback", Person.find(@person.id).first_name
+  end
+
+  def test_lock_version_restored_after_update_and_increment_bang_rollback
+    p = Person.find(@person.id)
+    assert_equal 0, p.lock_version
+
+    Person.transaction do
+      p.update!(first_name: "updated")
+      p.increment!(:followers_count)
+      assert_equal 2, p.lock_version
+      raise ActiveRecord::Rollback
+    end
+
+    assert_equal 0, p.lock_version
+    assert_not p.will_save_change_to_attribute?(:lock_version)
+
+    Person.transaction do
+      p.increment!(:followers_count)
+      p.update!(first_name: "updated-after-increment")
+      assert_equal 2, p.lock_version
+      raise ActiveRecord::Rollback
+    end
+
+    assert_equal 0, p.lock_version
+    assert_not p.will_save_change_to_attribute?(:lock_version)
+    assert_nothing_raised do
+      p.update!(first_name: "final")
+    end
+    assert_equal 1, p.lock_version
+  end
 end

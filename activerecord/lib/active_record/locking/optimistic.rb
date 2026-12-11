@@ -97,8 +97,20 @@ module ActiveRecord
       def increment!(*, **) # :nodoc:
         super.tap do
           if locking_enabled?
-            self[self.class.locking_column] += 1
-            clear_attribute_change(self.class.locking_column)
+            locking_column = self.class.locking_column
+            previous_lock_version = self[locking_column]
+            self[locking_column] = previous_lock_version + 1
+            clear_attribute_change(locking_column)
+
+            self.class.with_connection do |connection|
+              if connection.transaction_open?
+                connection.current_transaction.after_rollback do
+                  if !frozen? && self[locking_column] > previous_lock_version
+                    @attributes.write_from_database(locking_column, previous_lock_version)
+                  end
+                end
+              end
+            end
           end
         end
       end

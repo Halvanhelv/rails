@@ -1,3 +1,13 @@
+*   Reset `destroyed?` on `reload` and restore `lock_version` when `increment!`/`decrement!` is rolled back.
+
+    After a rolled-back `delete`, `reload` loaded the existing row but left
+    the record marked as `destroyed?`, preventing subsequent saves. Similarly,
+    a rolled-back `increment!` or `decrement!` on a model with optimistic
+    locking left the bumped `lock_version` in memory, causing the next update
+    to raise `ActiveRecord::StaleObjectError`.
+
+    *Islam Gagiev*
+
 *   Fix `parallelize_teardown` blocks running against discarded connection pools.
 
     Since 8.1.4, Active Record discarded every connection pool before the
