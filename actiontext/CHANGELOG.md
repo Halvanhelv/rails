@@ -1,3 +1,11 @@
+*   Use `comparable: true` when serializing `ActionText::RichText#body`.
+
+    Comparing deserialized `ActionText::Content` values instead of raw stored
+    HTML prevents rich text records with equivalent legacy HTML (such as
+    unescaped non-breaking spaces) from being falsely marked as dirty.
+
+    *Islam Gagiev*
+
 *   Support rendering ActionText with locals
 
         <%= render @post.body, turbo_frame: :_top %>

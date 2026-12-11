@@ -201,4 +201,16 @@ class ActionText::ModelTest < ActiveSupport::TestCase
     message2.content = ""
     assert_not_predicate message2, :valid?
   end
+
+  test "rich text body with equivalent raw HTML is not marked dirty" do
+    message = Message.create!(subject: "Greetings", content: "placeholder")
+    ActionText::RichText.where(id: message.content.id).update_all("body = '<div>Test:\u00A0value</div>'")
+
+    reloaded = Message.find(message.id)
+    assert_not_predicate reloaded.content, :body_changed?
+    assert_not_predicate reloaded.content, :changed?
+
+    reloaded.content = "<div>Test: changed</div>"
+    assert_predicate reloaded.content, :body_changed?
+  end
 end
