@@ -1,3 +1,12 @@
+*   Restore deferred `touch_later` timestamps and state on transaction rollback.
+
+    When a transaction or savepoint containing a `belongs_to ..., touch: true`
+    (or `touch_later`) rolled back, the record kept the rolled-back touch
+    timestamp in memory and still held the deferred touch state, causing a
+    subsequent save to overwrite its own timestamp with the rolled-back time.
+
+    *Islam Gagiev*
+
 *   Fix `parallelize_teardown` blocks running against discarded connection pools.
 
     Since 8.1.4, Active Record discarded every connection pool before the

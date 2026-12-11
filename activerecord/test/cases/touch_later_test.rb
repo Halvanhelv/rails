@@ -108,6 +108,71 @@ class TouchLaterTest < ActiveRecord::TestCase
     end
   end
 
+  def test_rolled_back_touch_later_restores_timestamp_and_does_not_leak_to_next_save
+    tree = travel_to(Time.utc(2026, 1, 1)) { Tree.create!(name: "a") }
+
+    travel_to(Time.utc(2026, 1, 2)) do
+      Tree.transaction(requires_new: true) do
+        Node.create!(tree: tree, name: "leaf")
+        assert_equal Time.utc(2026, 1, 2), tree.updated_at
+        raise ActiveRecord::Rollback
+      end
+    end
+
+    assert_equal Time.utc(2026, 1, 1), tree.updated_at
+    assert_not_predicate tree, :changed?
+
+    travel_to(Time.utc(2026, 1, 3)) { tree.update!(name: "b") }
+
+    assert_equal Time.utc(2026, 1, 3), tree.reload.updated_at
+  end
+
+  def test_savepoint_rolled_back_touch_later_restores_outer_touch
+    tree = travel_to(Time.utc(2026, 1, 1)) { Tree.create!(name: "a") }
+
+    Tree.transaction(requires_new: true) do
+      travel_to(Time.utc(2026, 1, 2)) do
+        Node.create!(tree: tree, name: "leaf-1")
+      end
+
+      Tree.transaction(requires_new: true) do
+        travel_to(Time.utc(2026, 1, 3)) do
+          Node.create!(tree: tree, name: "leaf-2")
+          assert_equal Time.utc(2026, 1, 3), tree.updated_at
+        end
+        raise ActiveRecord::Rollback
+      end
+
+      assert_equal Time.utc(2026, 1, 2), tree.updated_at
+    end
+
+    assert_equal Time.utc(2026, 1, 2), tree.reload.updated_at
+  end
+
+  def test_committed_savepoint_touch_later_restored_when_outer_rolls_back
+    tree = travel_to(Time.utc(2026, 1, 1)) { Tree.create!(name: "a") }
+
+    Tree.transaction(requires_new: true) do
+      travel_to(Time.utc(2026, 1, 2)) do
+        Node.create!(tree: tree, name: "leaf-1")
+      end
+
+      Tree.transaction(requires_new: true) do
+        travel_to(Time.utc(2026, 1, 3)) do
+          Node.create!(tree: tree, name: "leaf-2")
+        end
+      end
+
+      raise ActiveRecord::Rollback
+    end
+
+    assert_equal Time.utc(2026, 1, 1), tree.updated_at
+    assert_not_predicate tree, :changed?
+
+    travel_to(Time.utc(2026, 1, 4)) { tree.update!(name: "b") }
+    assert_equal Time.utc(2026, 1, 4), tree.reload.updated_at
+  end
+
   def test_touching_three_deep
     previous_tree_updated_at        = trees(:root).updated_at
     previous_grandparent_updated_at = nodes(:grandparent).updated_at
